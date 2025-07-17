@@ -34,7 +34,7 @@ class PlatformHandler {
           editor.innerHTML = '';
           
           const paragraph = document.createElement('p');
-          paragraph.textContent = '${message.replace(/'/g, "\\'")}';
+          paragraph.textContent = ${JSON.stringify(message)};
           editor.appendChild(paragraph);
           
           const inputEvent = new Event('input', { bubbles: true });
@@ -122,7 +122,7 @@ class PlatformHandler {
               editor.focus();
               
               setTimeout(() => {
-                const text = '${message.replace(/'/g, "\\'")}';
+                const text = ${JSON.stringify(message)};
                 
                 if (editor.tagName === 'TEXTAREA') {
                   editor.value = '';
@@ -256,7 +256,7 @@ class PlatformHandler {
               ` : ''}
               
               setTimeout(() => {
-                const text = '${message.replace(/'/g, "\\'")}';
+                const text = ${JSON.stringify(message)};
                 textarea.value = '';
                 const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
                 nativeInputValueSetter.call(textarea, text);
@@ -353,6 +353,7 @@ class InputManager {
   static focus() {
     elements.input.focus();
   }
+
 }
 
 // ===== IPC Event Handlers =====
@@ -417,6 +418,7 @@ window.addEventListener('DOMContentLoaded', () => {
   InputManager.setupEventHandlers();
   IPCEventManager.setupEventHandlers();
   ModalManager.startAutoClose();
+  
   
   setTimeout(() => {
     InputManager.focus();

@@ -72,6 +72,7 @@ function setupGlobalShortcuts() {
       focusChat();
     }
   });
+
 }
 
 app.on('will-quit', () => {
