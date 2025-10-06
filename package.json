@@ -14,7 +14,8 @@
     "postinstall": "electron-builder install-app-deps"
   },
   "devDependencies": {
-    "electron": "^35.0.2"
+    "electron": "24.8.6",
+    "electron-builder": "^26.0.12"
   },
   "build": {
     "appId": "com.yourcompany.electron-multi-ai",
@@ -24,7 +25,7 @@
     },
     "files": [
       "main.js",
-      "renderer.js", 
+      "renderer.js",
       "index.html",
       "assets/**/*",
       "src/**/*",

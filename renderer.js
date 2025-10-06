@@ -7,8 +7,54 @@ const elements = {
   perplexity: document.getElementById('perplexity'),
   grok: document.getElementById('grok'),
   input: document.getElementById('chat-input'),
-  sendButton: document.getElementById('send-btn')
+  sendButton: document.getElementById('send-btn'),
+  imeDummy: document.getElementById('ime-reset-dummy')
 };
+
+// ===== IME Recovery =====
+class IMEManager {
+  static resetTimer = null;
+  static isResetting = false;
+  static lastResetAt = 0;
+
+  static scheduleReset() {
+    if (!elements.imeDummy || IMEManager.isResetting) {
+      return;
+    }
+
+    IMEManager.resetTimer = setTimeout(() => {
+      IMEManager.resetTimer = null;
+      IMEManager.resetContext();
+    }, 30);
+  }
+
+  static resetContext() {
+    if (!elements.imeDummy) {
+      return;
+    }
+
+    const activeElement = document.activeElement;
+    IMEManager.isResetting = true;
+    elements.imeDummy.value = '';
+    elements.imeDummy.focus();
+
+    requestAnimationFrame(() => {
+      IMEManager.lastResetAt = Date.now();
+      IMEManager.isResetting = false;
+      if (activeElement && typeof activeElement.focus === 'function') {
+        activeElement.focus();
+      }
+    });
+  }
+
+  static cancelReset() {
+    if (IMEManager.resetTimer) {
+      clearTimeout(IMEManager.resetTimer);
+      IMEManager.resetTimer = null;
+    }
+    IMEManager.isResetting = false;
+  }
+}
 
 // ===== Platform Handlers =====
 class PlatformHandler {
@@ -316,10 +362,14 @@ class PlatformHandler {
 
 // ===== Input Management =====
 class InputManager {
+  static isComposing = false;
+
   static setupEventHandlers() {
     elements.input.addEventListener('focus', this.handleFocus);
     elements.input.addEventListener('blur', this.handleBlur);
     elements.input.addEventListener('keydown', this.handleKeydown);
+    elements.input.addEventListener('compositionstart', this.handleCompositionStart);
+    elements.input.addEventListener('compositionend', this.handleCompositionEnd);
     elements.sendButton.addEventListener('click', this.handleSendClick);
   }
 
@@ -329,13 +379,38 @@ class InputManager {
 
   static handleBlur() {
     console.log('Input blurred');
+    InputManager.isComposing = false;
+    IMEManager.cancelReset();
   }
 
   static handleKeydown(e) {
+    if (InputManager.isComposing || e.isComposing) {
+      return;
+    }
+
+    if (e.keyCode === 229) {
+      const now = Date.now();
+      if (now - IMEManager.lastResetAt > 120) {
+        IMEManager.scheduleReset();
+      }
+      return;
+    }
+
     if (!e.ctrlKey && !e.shiftKey && e.key === 'Enter') {
       InputManager.sendMessage();
       e.preventDefault();
     }
+  }
+
+  static handleCompositionStart() {
+    IMEManager.cancelReset();
+    InputManager.isComposing = true;
+  }
+
+  static handleCompositionEnd() {
+    // CompositionEnd fires before keydown completes, so re-enable submission afterwards
+    IMEManager.cancelReset();
+    InputManager.isComposing = false;
   }
 
   static handleSendClick() {
@@ -347,6 +422,7 @@ class InputManager {
     if (message) {
       ipcRenderer.send('send-message', message);
       elements.input.value = '';
+      InputManager.focus();
     }
   }
 
@@ -386,6 +462,7 @@ class MessageDispatcher {
         PlatformHandler.sendToPerplexity(message),
         PlatformHandler.sendToGrok(message)
       ]);
+      InputManager.focus();
     } catch (error) {
       console.error('Error dispatching messages:', error);
     }

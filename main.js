@@ -2,6 +2,10 @@ const { app, BrowserWindow, ipcMain, clipboard, globalShortcut, screen } = requi
 const fs = require('fs');
 const path = require('path');
 
+// Disable GPU and OOP IME features that can break Windows 한글 입력
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-features', 'WinOOPifyIME,WinRetrieveSuggestionsOnlyOnDemand');
+
 // Global variables
 let mainWindow;
 const statePath = path.join(app.getPath('userData'), 'window-state.json');
@@ -99,5 +103,13 @@ function focusChat() {
 
 
 // 자동 리로드 (개발 중)
-const electronReload = require('electron-reload');
-electronReload(__dirname);
+if (process.env.NODE_ENV === 'development') {
+  try {
+    const electronReload = require('electron-reload');
+    electronReload(__dirname, {
+      electron: path.join(__dirname, 'node_modules', '.bin', 'electron')
+    });
+  } catch (error) {
+    console.warn('electron-reload unavailable:', error.message);
+  }
+}
