@@ -12,20 +12,28 @@ const elements = {
 };
 
 // ===== IME Recovery =====
+const IME_STALL_DELAY_MS = 240;
 class IMEManager {
   static resetTimer = null;
   static isResetting = false;
   static lastResetAt = 0;
+  static lastActivityAt = Date.now();
 
   static scheduleReset() {
-    if (!elements.imeDummy || IMEManager.isResetting) {
+    if (!elements.imeDummy || IMEManager.isResetting || IMEManager.resetTimer) {
       return;
     }
 
     IMEManager.resetTimer = setTimeout(() => {
       IMEManager.resetTimer = null;
+      if (InputManager.isComposing) {
+        return;
+      }
+      if (Date.now() - IMEManager.lastActivityAt < IME_STALL_DELAY_MS) {
+        return;
+      }
       IMEManager.resetContext();
-    }, 30);
+    }, IME_STALL_DELAY_MS);
   }
 
   static resetContext() {
@@ -34,15 +42,30 @@ class IMEManager {
     }
 
     const activeElement = document.activeElement;
+    if (!activeElement || typeof activeElement.focus !== 'function') {
+      return;
+    }
+
+    if (activeElement !== elements.input) {
+      return;
+    }
+
     IMEManager.isResetting = true;
+    const selectionStart = activeElement.selectionStart;
+    const selectionEnd = activeElement.selectionEnd;
     elements.imeDummy.value = '';
     elements.imeDummy.focus();
 
     requestAnimationFrame(() => {
       IMEManager.lastResetAt = Date.now();
       IMEManager.isResetting = false;
-      if (activeElement && typeof activeElement.focus === 'function') {
-        activeElement.focus();
+      activeElement.focus();
+      if (
+        typeof selectionStart === 'number' &&
+        typeof selectionEnd === 'number' &&
+        typeof activeElement.setSelectionRange === 'function'
+      ) {
+        activeElement.setSelectionRange(selectionStart, selectionEnd);
       }
     });
   }
@@ -53,6 +76,11 @@ class IMEManager {
       IMEManager.resetTimer = null;
     }
     IMEManager.isResetting = false;
+  }
+
+  static noteActivity() {
+    IMEManager.lastActivityAt = Date.now();
+    IMEManager.cancelReset();
   }
 }
 
@@ -368,6 +396,7 @@ class InputManager {
     elements.input.addEventListener('focus', this.handleFocus);
     elements.input.addEventListener('blur', this.handleBlur);
     elements.input.addEventListener('keydown', this.handleKeydown);
+    elements.input.addEventListener('input', this.handleInput);
     elements.input.addEventListener('compositionstart', this.handleCompositionStart);
     elements.input.addEventListener('compositionend', this.handleCompositionEnd);
     elements.sendButton.addEventListener('click', this.handleSendClick);
@@ -390,7 +419,7 @@ class InputManager {
 
     if (e.keyCode === 229) {
       const now = Date.now();
-      if (now - IMEManager.lastResetAt > 120) {
+      if (now - IMEManager.lastResetAt > IME_STALL_DELAY_MS) {
         IMEManager.scheduleReset();
       }
       return;
@@ -409,8 +438,12 @@ class InputManager {
 
   static handleCompositionEnd() {
     // CompositionEnd fires before keydown completes, so re-enable submission afterwards
-    IMEManager.cancelReset();
+    IMEManager.noteActivity();
     InputManager.isComposing = false;
+  }
+
+  static handleInput() {
+    IMEManager.noteActivity();
   }
 
   static handleSendClick() {
