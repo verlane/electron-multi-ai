@@ -106,23 +106,23 @@ class PlatformHandler {
 
           editor.focus();
           editor.innerHTML = '';
-          
+
           const paragraph = document.createElement('p');
           paragraph.textContent = ${JSON.stringify(message)};
           editor.appendChild(paragraph);
-          
+
           const inputEvent = new Event('input', { bubbles: true });
           editor.dispatchEvent(inputEvent);
           const changeEvent = new Event('change', { bubbles: true });
           editor.dispatchEvent(changeEvent);
-          
+
           setTimeout(() => {
             const submitButton = findElement(${JSON.stringify(config.selectors.submitButton)}) ||
                                 Array.from(document.querySelectorAll('button')).find(btn => {
                                   const svg = btn.querySelector('svg');
                                   return svg && svg.innerHTML.includes('M8.99992 16V6.41407');
                                 });
-            
+
             if (submitButton && !submitButton.disabled) {
               submitButton.click();
               console.log('ChatGPT submit button clicked successfully');
@@ -130,7 +130,7 @@ class PlatformHandler {
               console.log('ChatGPT submit button not found or disabled');
             }
           }, ${config.submitDelay});
-          
+
           return { success: true, message: 'Text input completed', finalContent: editor.innerHTML };
         })();
       `);
@@ -181,8 +181,8 @@ class PlatformHandler {
 
             const attemptInput = (retryCount = 0) => {
               const editor = findElement(${JSON.stringify(config.selectors.editor)});
-              
-              
+
+
               if (!editor) {
                 if (retryCount < ${config.retryCount}) {
                   console.log('Perplexity editor not found, retrying...', retryCount);
@@ -194,10 +194,10 @@ class PlatformHandler {
               }
 
               editor.focus();
-              
+
               setTimeout(() => {
                 const text = ${JSON.stringify(message)};
-                
+
                 if (editor.tagName === 'TEXTAREA') {
                   editor.value = '';
                   const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
@@ -215,19 +215,19 @@ class PlatformHandler {
                     selection.removeAllRanges();
                     selection.addRange(range);
                   }
-                  
+
                   document.execCommand('insertText', false, text);
-                  
+
                   if (editor.innerHTML === '<p><br></p>' || !editor.textContent.includes(text)) {
                     editor.innerHTML = '<p>' + text + '</p>';
                     dispatchEvents(editor, ['input', 'keyup', 'change', 'blur', 'focus']);
                   }
                 }
-                
+
                 setTimeout(() => {
                   const submitButton = findElement(${JSON.stringify(config.selectors.submitButton)});
-                  
-                  
+
+
                   if (submitButton) {
                     if (!submitButton.disabled) {
                       submitButton.click();
@@ -247,7 +247,7 @@ class PlatformHandler {
                     console.log('Perplexity submit button not found');
                   }
                 }, ${config.submitDelay});
-                
+
                 resolve({ 
                   success: true, 
                   message: 'Text input completed',
@@ -257,7 +257,7 @@ class PlatformHandler {
                 });
               }, ${config.focusDelay});
             };
-            
+
             attemptInput();
           });
         })();
@@ -274,110 +274,43 @@ class PlatformHandler {
     try {
       const result = await elements.grok.executeJavaScript(`
         (() => {
-          return new Promise((resolve) => {
-            const findElement = (selectors) => {
-              for (const selector of selectors) {
-                const element = document.querySelector(selector);
-                if (element) return element;
-              }
-              return null;
-            };
+          const findElement = (selectors) => {
+            for (const selector of selectors) {
+              const element = document.querySelector(selector);
+              if (element) return element;
+            }
+            return null;
+          };
 
-            const updateReactState = (element, value) => {
-              const reactKey = Object.keys(element).find(key => 
-                key.startsWith('__reactInternalInstance') || key.startsWith('__reactFiber')
-              );
-              if (reactKey) {
-                const reactInstance = element[reactKey];
-                if (reactInstance && reactInstance.memoizedProps && reactInstance.memoizedProps.onChange) {
-                  reactInstance.memoizedProps.onChange({ target: { value } });
-                }
-              }
-            };
+          const editor = findElement(${JSON.stringify(config.selectors.editor)});
+          if (!editor) {
+            return { success: false, error: 'Editor not found' };
+          }
 
-            const dispatchEvents = (element, eventTypes) => {
-              eventTypes.forEach(eventType => {
-                let event;
-                if (eventType === 'keyup' || eventType === 'keydown') {
-                  event = new KeyboardEvent(eventType, { bubbles: true, key: 'a' });
-                } else {
-                  event = new Event(eventType, { bubbles: true });
-                }
-                element.dispatchEvent(event);
-              });
-            };
+          editor.focus();
+          editor.innerHTML = '';
 
-            const attemptInput = (retryCount = 0) => {
-              const textarea = findElement(${JSON.stringify(config.selectors.editor)});
-              
-              
-              if (!textarea) {
-                if (retryCount < ${config.retryCount}) {
-                  console.log('Grok textarea not found, retrying...', retryCount);
-                  setTimeout(() => attemptInput(retryCount + 1), ${config.retryDelay});
-                  return;
-                }
-                resolve({ success: false, error: 'Textarea not found after retries' });
-                return;
-              }
+          const paragraph = document.createElement('p');
+          paragraph.textContent = ${JSON.stringify(message)};
+          editor.appendChild(paragraph);
 
-              textarea.focus();
-              ${config.needsEscapeKey ? `
-              const escEvent = new KeyboardEvent('keydown', { 
-                key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true 
-              });
-              document.dispatchEvent(escEvent);
-              ` : ''}
-              
-              setTimeout(() => {
-                const text = ${JSON.stringify(message)};
-                textarea.value = '';
-                const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-                nativeInputValueSetter.call(textarea, text);
-                
-                dispatchEvents(textarea, ['focus', 'input', 'change', 'keyup', 'keydown']);
-                updateReactState(textarea, text);
-                
-                setTimeout(() => {
-                  const submitButton = findElement(${JSON.stringify(config.selectors.submitButton)});
-                  
-                  console.log('Grok submit button state:', {
-                    found: !!submitButton,
-                    disabled: submitButton ? submitButton.disabled : 'not found',
-                    classes: submitButton ? submitButton.className : 'not found'
-                  });
-                  
-                  if (submitButton) {
-                    if (!submitButton.disabled) {
-                      submitButton.click();
-                      console.log('Grok submit button clicked successfully');
-                    } else {
-                      // Try to wait a bit more for button to become enabled
-                      setTimeout(() => {
-                        if (!submitButton.disabled) {
-                          submitButton.click();
-                          console.log('Grok submit button clicked after delay');
-                        } else {
-                          console.log('Grok submit button still disabled after delay');
-                        }
-                      }, 500);
-                    }
-                  } else {
-                    console.log('Grok submit button not found');
-                  }
-                }, ${config.submitDelay});
-                
-                resolve({ 
-                  success: true, 
-                  message: 'Text input completed',
-                  finalContent: textarea.value,
-                  retryCount: retryCount
-                });
-              }, ${config.focusDelay});
-            };
-            
-            attemptInput();
-          });
+          const inputEvent = new Event('input', { bubbles: true });
+          editor.dispatchEvent(inputEvent);
+          const changeEvent = new Event('change', { bubbles: true });
+          editor.dispatchEvent(changeEvent);
+
+          setTimeout(() => {
+            const submitButton = findElement(${JSON.stringify(config.selectors.submitButton)});
+
+            if (submitButton && !submitButton.disabled) {
+              submitButton.click();
+              console.log('Grok submit button clicked successfully');
+            } else {
+              console.log('Grok submit button not found or disabled');
+            }
+          }, ${config.submitDelay});
+
+          return { success: true, message: 'Text input completed', finalContent: editor.innerHTML };
         })();
       `);
 
@@ -528,8 +461,8 @@ window.addEventListener('DOMContentLoaded', () => {
   InputManager.setupEventHandlers();
   IPCEventManager.setupEventHandlers();
   ModalManager.startAutoClose();
-  
-  
+
+
   setTimeout(() => {
     InputManager.focus();
   }, TIMING.INITIAL_FOCUS_DELAY);

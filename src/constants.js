@@ -19,7 +19,7 @@ const PLATFORMS = {
     type: 'contenteditable',
     submitDelay: 100
   },
-  
+
   PERPLEXITY: {
     name: 'Perplexity',
     webviewId: 'perplexity',
@@ -45,16 +45,16 @@ const PLATFORMS = {
     retryCount: 5,
     retryDelay: 1000
   },
-  
+
   GROK: {
     name: 'Grok',
     webviewId: 'grok',
     selectors: {
       editor: [
-        'textarea[aria-label="Ask Grok anything"]',
-        'textarea',
-        '[placeholder*="What do you want"]',
-        '[placeholder*="How can Grok"]'
+        '.tiptap.ProseMirror[contenteditable="true"]',
+        '.ProseMirror[contenteditable="true"]',
+        'div[contenteditable="true"].tiptap',
+        'div[contenteditable="true"]'
       ],
       submitButton: [
         'button[type="submit"][aria-label="Submit"]',
@@ -63,12 +63,11 @@ const PLATFORMS = {
         'form button[type="submit"]'
       ]
     },
-    type: 'textarea',
-    submitDelay: 300,
-    focusDelay: 300,
+    type: 'contenteditable',
+    submitDelay: 100,
+    focusDelay: 200,
     retryCount: 5,
-    retryDelay: 1000,
-    needsEscapeKey: true
+    retryDelay: 1000
   }
 };
 
