@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 
 <head>
   <meta charset="UTF-8">
@@ -11,11 +11,63 @@
   <div class="views">
     <webview id="chatgpt" src="https://chatgpt.com/" partition="persist:chatgpt"></webview>
     <webview id="perplexity" src="https://www.perplexity.ai/" partition="persist:perplexity"></webview>
+    <webview id="gemini" src="https://gemini.google.com/" partition="persist:gemini"></webview>
     <webview id="grok" src="https://grok.com/" partition="persist:grok"></webview>
   </div>
   <div id="input-container">
-    <textarea id="chat-input" placeholder="메시지를 입력하고 Enter로 전송"></textarea>
-    <button id="send-btn">보내기</button>
+    <textarea id="chat-input" placeholder="Type a message and press Enter to send"></textarea>
+    <button id="send-btn">Send</button>
+    <button id="settings-btn">⚙</button>
+  </div>
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>AI Selection</h3>
+        <button id="settings-close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="slot-row">
+          <label>Slot 1:</label>
+          <select id="slot-1" class="ai-select">
+            <option value="">-- None --</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="perplexity">Perplexity</option>
+            <option value="gemini">Gemini</option>
+            <option value="grok">Grok</option>
+          </select>
+        </div>
+        <div class="slot-row">
+          <label>Slot 2:</label>
+          <select id="slot-2" class="ai-select">
+            <option value="">-- None --</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="perplexity">Perplexity</option>
+            <option value="gemini">Gemini</option>
+            <option value="grok">Grok</option>
+          </select>
+        </div>
+        <div class="slot-row">
+          <label>Slot 3:</label>
+          <select id="slot-3" class="ai-select">
+            <option value="">-- None --</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="perplexity">Perplexity</option>
+            <option value="gemini">Gemini</option>
+            <option value="grok">Grok</option>
+          </select>
+        </div>
+        <div class="slot-row">
+          <label>Slot 4:</label>
+          <select id="slot-4" class="ai-select">
+            <option value="">-- None --</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="perplexity">Perplexity</option>
+            <option value="gemini">Gemini</option>
+            <option value="grok">Grok</option>
+          </select>
+        </div>
+      </div>
+    </div>
   </div>
   <input id="ime-reset-dummy" type="text" tabindex="-1" aria-hidden="true" />
   <script src="renderer.js"></script>

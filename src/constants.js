@@ -68,6 +68,30 @@ const PLATFORMS = {
     focusDelay: 200,
     retryCount: 5,
     retryDelay: 1000
+  },
+
+  GEMINI: {
+    name: 'Gemini',
+    webviewId: 'gemini',
+    selectors: {
+      editor: [
+        'rich-textarea .ql-editor.textarea[contenteditable="true"]',
+        '.ql-editor.textarea[contenteditable="true"]',
+        'div.ql-editor[role="textbox"]',
+        'rich-textarea [contenteditable="true"]'
+      ],
+      submitButton: [
+        'button.send-button.submit',
+        '.send-button-container button.send-button',
+        'button[aria-label*="送信"]',
+        'button[aria-label*="Send"]'
+      ]
+    },
+    type: 'contenteditable',
+    submitDelay: 200,
+    focusDelay: 200,
+    retryCount: 5,
+    retryDelay: 1000
   }
 };
 

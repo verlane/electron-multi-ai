@@ -1,3 +1,4 @@
+require('dotenv').config();
 const { app, BrowserWindow, ipcMain, clipboard, globalShortcut, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -102,11 +103,10 @@ function focusChat() {
 }
 
 
-// 자동 리로드 (개발 중)
+// Auto reload (development)
 if (process.env.NODE_ENV === 'development') {
   try {
-    const electronReload = require('electron-reload');
-    electronReload(__dirname, {
+    require('electron-reload')(__dirname, {
       electron: path.join(__dirname, 'node_modules', '.bin', 'electron')
     });
   } catch (error) {
