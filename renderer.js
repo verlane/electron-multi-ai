@@ -81,10 +81,13 @@ class SettingsManager {
 
     allWebviews.forEach(id => {
       const webview = elements[id];
-      if (activeAIs.includes(id)) {
+      const slotIndex = this.selectedAIs.indexOf(id);
+      if (slotIndex !== -1 && this.selectedAIs[slotIndex] !== '') {
         webview.classList.remove('hidden');
+        webview.style.order = slotIndex;
       } else {
         webview.classList.add('hidden');
+        webview.style.order = 99;
       }
     });
 
