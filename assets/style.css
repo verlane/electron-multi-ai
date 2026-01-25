@@ -60,14 +60,6 @@ webview {
   outline: none;
 }
 
-#ime-reset-dummy {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* Settings Button */
 #settings-btn {
   margin-left: 10px;

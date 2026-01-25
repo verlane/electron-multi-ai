@@ -13,7 +13,6 @@ const elements = {
   settingsModal: document.getElementById('settings-modal'),
   settingsClose: document.getElementById('settings-close'),
   views: document.querySelector('.views'),
-  imeDummy: document.getElementById('ime-reset-dummy'),
   slots: [
     document.getElementById('slot-1'),
     document.getElementById('slot-2'),
@@ -21,79 +20,6 @@ const elements = {
     document.getElementById('slot-4')
   ]
 };
-
-// ===== IME Recovery =====
-const IME_STALL_DELAY_MS = 240;
-class IMEManager {
-  static resetTimer = null;
-  static isResetting = false;
-  static lastResetAt = 0;
-  static lastActivityAt = Date.now();
-
-  static scheduleReset() {
-    if (!elements.imeDummy || IMEManager.isResetting || IMEManager.resetTimer) {
-      return;
-    }
-
-    IMEManager.resetTimer = setTimeout(() => {
-      IMEManager.resetTimer = null;
-      if (InputManager.isComposing) {
-        return;
-      }
-      if (Date.now() - IMEManager.lastActivityAt < IME_STALL_DELAY_MS) {
-        return;
-      }
-      IMEManager.resetContext();
-    }, IME_STALL_DELAY_MS);
-  }
-
-  static resetContext() {
-    if (!elements.imeDummy) {
-      return;
-    }
-
-    const activeElement = document.activeElement;
-    if (!activeElement || typeof activeElement.focus !== 'function') {
-      return;
-    }
-
-    if (activeElement !== elements.input) {
-      return;
-    }
-
-    IMEManager.isResetting = true;
-    const selectionStart = activeElement.selectionStart;
-    const selectionEnd = activeElement.selectionEnd;
-    elements.imeDummy.value = '';
-    elements.imeDummy.focus();
-
-    requestAnimationFrame(() => {
-      IMEManager.lastResetAt = Date.now();
-      IMEManager.isResetting = false;
-      activeElement.focus();
-      if (
-        typeof selectionStart === 'number' &&
-        typeof selectionEnd === 'number' &&
-        typeof activeElement.setSelectionRange === 'function'
-      ) {
-        activeElement.setSelectionRange(selectionStart, selectionEnd);
-      }
-    });
-  }
-
-  static cancelReset() {
-    if (IMEManager.resetTimer) {
-      clearTimeout(IMEManager.resetTimer);
-      IMEManager.resetTimer = null;
-    }
-    IMEManager.isResetting = false;
-  }
-
-  static noteActivity() {
-    IMEManager.lastActivityAt = Date.now();
-    IMEManager.cancelReset();
-  }
-}
 
 // ===== Settings Manager =====
 const STORAGE_KEY = 'multi-ai-settings';
@@ -482,38 +408,13 @@ class PlatformHandler {
 
 // ===== Input Management =====
 class InputManager {
-  static isComposing = false;
-
   static setupEventHandlers() {
-    elements.input.addEventListener('focus', this.handleFocus);
-    elements.input.addEventListener('blur', this.handleBlur);
     elements.input.addEventListener('keydown', this.handleKeydown);
-    elements.input.addEventListener('input', this.handleInput);
-    elements.input.addEventListener('compositionstart', this.handleCompositionStart);
-    elements.input.addEventListener('compositionend', this.handleCompositionEnd);
     elements.sendButton.addEventListener('click', this.handleSendClick);
   }
 
-  static handleFocus() {
-    console.log('Input focused');
-  }
-
-  static handleBlur() {
-    console.log('Input blurred');
-    InputManager.isComposing = false;
-    IMEManager.cancelReset();
-  }
-
   static handleKeydown(e) {
-    if (InputManager.isComposing || e.isComposing) {
-      return;
-    }
-
-    if (e.keyCode === 229) {
-      const now = Date.now();
-      if (now - IMEManager.lastResetAt > IME_STALL_DELAY_MS) {
-        IMEManager.scheduleReset();
-      }
+    if (e.isComposing) {
       return;
     }
 
@@ -521,21 +422,6 @@ class InputManager {
       InputManager.sendMessage();
       e.preventDefault();
     }
-  }
-
-  static handleCompositionStart() {
-    IMEManager.cancelReset();
-    InputManager.isComposing = true;
-  }
-
-  static handleCompositionEnd() {
-    // CompositionEnd fires before keydown completes, so re-enable submission afterwards
-    IMEManager.noteActivity();
-    InputManager.isComposing = false;
-  }
-
-  static handleInput() {
-    IMEManager.noteActivity();
   }
 
   static handleSendClick() {
@@ -554,7 +440,6 @@ class InputManager {
   static focus() {
     elements.input.focus();
   }
-
 }
 
 // ===== IPC Event Handlers =====

@@ -3,10 +3,6 @@ const { app, BrowserWindow, ipcMain, clipboard, globalShortcut, screen } = requi
 const fs = require('fs');
 const path = require('path');
 
-// Disable GPU and OOP IME features that can break Windows 한글 입력
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-features', 'WinOOPifyIME,WinRetrieveSuggestionsOnlyOnDemand');
-
 // Global variables
 let mainWindow;
 const statePath = path.join(app.getPath('userData'), 'window-state.json');
@@ -94,7 +90,7 @@ ipcMain.on('send-message', (event, message) => {
   // Copy message to clipboard
   clipboard.writeText(message);
   console.log('Message copied to clipboard:', message);
-  
+
   event.reply('dispatch-message', message);
 });
 
