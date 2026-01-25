@@ -46,12 +46,28 @@ class SettingsManager {
     elements.slots.forEach((slot, i) => {
       slot.value = this.selectedAIs[i] || '';
     });
+    this.updateSlotOptions();
   }
 
   static save() {
     this.selectedAIs = elements.slots.map(slot => slot.value);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(this.selectedAIs));
+    this.updateSlotOptions();
     this.applySettings();
+  }
+
+  static updateSlotOptions() {
+    const selectedValues = this.selectedAIs.filter(ai => ai !== '');
+    elements.slots.forEach((slot, i) => {
+      const options = slot.querySelectorAll('option');
+      options.forEach(option => {
+        if (option.value === '' || option.value === this.selectedAIs[i]) {
+          option.disabled = false;
+        } else {
+          option.disabled = selectedValues.includes(option.value);
+        }
+      });
+    });
   }
 
   static setupEventHandlers() {
