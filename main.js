@@ -4,13 +4,20 @@ const fs = require('fs');
 const path = require('path');
 const handlers = require('./src/platform-handlers.js');
 
+const INPUT_HEIGHT = 70;
+const TIMING_SHORTCUT_DELAY = 100;
+const VIEW_URLS = {
+  chatgpt: 'https://chatgpt.com/',
+  perplexity: 'https://www.perplexity.ai/',
+  gemini: 'https://gemini.google.com/',
+  grok: 'https://grok.com/',
+};
+const statePath = path.join(app.getPath('userData'), 'window-state.json');
+
 let mainWindow;
 const views = {};
 let currentSettings = ['chatgpt', 'perplexity', 'grok', ''];
 let viewsVisible = true;
-
-const INPUT_HEIGHT = 70;
-const statePath = path.join(app.getPath('userData'), 'window-state.json');
 
 // ===== Window State =====
 class WindowStateManager {
@@ -23,7 +30,11 @@ class WindowStateManager {
   }
 
   static save(bounds) {
-    fs.writeFileSync(statePath, JSON.stringify(bounds));
+    try {
+      fs.writeFileSync(statePath, JSON.stringify(bounds));
+    } catch (e) {
+      console.error('Failed to save window state:', e.message);
+    }
   }
 }
 
@@ -86,14 +97,7 @@ function createWindow() {
 }
 
 function createBrowserViews() {
-  const urls = {
-    chatgpt: 'https://chatgpt.com/',
-    perplexity: 'https://www.perplexity.ai/',
-    gemini: 'https://gemini.google.com/',
-    grok: 'https://grok.com/',
-  };
-
-  Object.entries(urls).forEach(([id, url]) => {
+  Object.entries(VIEW_URLS).forEach(([id, url]) => {
     const view = new BrowserView({
       webPreferences: {
         session: session.fromPartition(`persist:${id}`),
@@ -103,7 +107,6 @@ function createBrowserViews() {
     mainWindow.addBrowserView(view);
     view.webContents.loadURL(url);
     view.webContents.on('did-finish-load', () => {
-      // Reclaim focus to main renderer after AI page finishes loading
       setTimeout(() => {
         if (!mainWindow?.isDestroyed()) {
           mainWindow.webContents.focus();
@@ -131,11 +134,12 @@ function setupWindowEventHandlers() {
 
 // Periodically reclaim TSF context from BrowserViews back to main renderer
 function setupPeriodicFocusReclaim() {
-  setInterval(() => {
+  const timer = setInterval(() => {
     if (!mainWindow?.isDestroyed() && mainWindow.isFocused()) {
       mainWindow.webContents.focus();
     }
   }, 3000);
+  mainWindow.on('closed', () => clearInterval(timer));
 }
 
 // ===== App Initialization =====
@@ -155,8 +159,6 @@ function setupGlobalShortcuts() {
     }, TIMING_SHORTCUT_DELAY);
   });
 }
-
-const TIMING_SHORTCUT_DELAY = 100;
 
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -188,13 +190,11 @@ ipcMain.on('reclaim-focus', () => {
   if (!mainWindow?.isDestroyed()) mainWindow.webContents.focus();
 });
 
-ipcMain.on('reload-views', (event, ignoreCache) => {
+ipcMain.on('reload-views', () => {
   const activeAIs = currentSettings.filter(ai => ai !== '');
   activeAIs.forEach(id => {
-    if (views[id]) {
-      ignoreCache
-        ? views[id].webContents.reloadIgnoringCache()
-        : views[id].webContents.reload();
+    if (views[id] && VIEW_URLS[id]) {
+      views[id].webContents.loadURL(VIEW_URLS[id]);
     }
   });
 });

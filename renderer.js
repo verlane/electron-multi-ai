@@ -82,13 +82,9 @@ class SettingsManager {
 
 // ===== Input Manager =====
 class InputManager {
-  static composing = false;
-
   static setupEventHandlers() {
     elements.input.addEventListener('keydown', this.handleKeydown);
     elements.sendButton.addEventListener('click', () => this.sendMessage());
-    elements.input.addEventListener('compositionstart', () => { InputManager.composing = true; });
-    elements.input.addEventListener('compositionend', () => { InputManager.composing = false; });
     document.addEventListener('keydown', this.handleGlobalKeydown);
   }
 
@@ -103,7 +99,7 @@ class InputManager {
   static handleGlobalKeydown(e) {
     if (e.ctrlKey && e.key === 'r') {
       e.preventDefault();
-      ipcRenderer.send('reload-views', e.shiftKey);
+      ipcRenderer.send('reload-views');
     }
   }
 
