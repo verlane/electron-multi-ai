@@ -8,22 +8,17 @@
 </head>
 
 <body>
-  <div class="views">
-    <webview id="chatgpt" src="https://chatgpt.com/" partition="persist:chatgpt"></webview>
-    <webview id="perplexity" src="https://www.perplexity.ai/" partition="persist:perplexity"></webview>
-    <webview id="gemini" src="https://gemini.google.com/" partition="persist:gemini"></webview>
-    <webview id="grok" src="https://grok.com/" partition="persist:grok"></webview>
-  </div>
+  <div class="views"></div>
   <div id="input-container">
     <textarea id="chat-input" placeholder="Type a message and press Enter to send"></textarea>
     <button id="send-btn">Send</button>
-    <button id="settings-btn">⚙</button>
+    <button id="settings-btn">&#9881;</button>
   </div>
   <div id="settings-modal" class="modal hidden">
     <div class="modal-content">
       <div class="modal-header">
         <h3>AI Selection</h3>
-        <button id="settings-close">×</button>
+        <button id="settings-close">&#215;</button>
       </div>
       <div class="modal-body">
         <div class="slot-row">

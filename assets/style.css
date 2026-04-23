@@ -1,4 +1,3 @@
-/* assets/style.css */
 * {
   font-family: 'Meiryo UI';
 }
@@ -12,12 +11,8 @@ body {
   background: #191a1a;
 }
 
+/* BrowserViews are positioned over this area by the main process */
 .views {
-  flex: 1;
-  display: flex;
-}
-
-webview {
   flex: 1;
 }
 
@@ -60,7 +55,6 @@ webview {
   outline: none;
 }
 
-/* Settings Button */
 #settings-btn {
   margin-left: 10px;
   height: 50px;
@@ -167,31 +161,4 @@ webview {
 .ai-select:focus {
   outline: none;
   border-color: #666;
-}
-
-/* Dynamic Layouts */
-.views.layout-1 {
-  flex-direction: row;
-}
-
-.views.layout-2 {
-  flex-direction: row;
-}
-
-.views.layout-3 {
-  flex-direction: row;
-}
-
-.views.layout-4 {
-  flex-wrap: wrap;
-}
-
-.views.layout-4 webview {
-  width: 50%;
-  height: 50%;
-  flex: none;
-}
-
-webview.hidden {
-  display: none;
 }

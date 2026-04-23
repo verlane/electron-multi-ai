@@ -1,18 +1,22 @@
 require('dotenv').config();
-const { app, BrowserWindow, ipcMain, clipboard, globalShortcut, screen } = require('electron');
+const { app, BrowserWindow, BrowserView, ipcMain, clipboard, globalShortcut, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const handlers = require('./src/platform-handlers.js');
 
-// Global variables
 let mainWindow;
+const views = {};
+let currentSettings = ['chatgpt', 'perplexity', 'grok', ''];
+let viewsVisible = true;
+
+const INPUT_HEIGHT = 70;
 const statePath = path.join(app.getPath('userData'), 'window-state.json');
 
-// ===== Window State Management =====
+// ===== Window State =====
 class WindowStateManager {
   static load() {
     try {
-      const data = fs.readFileSync(statePath, 'utf8');
-      return JSON.parse(data);
+      return JSON.parse(fs.readFileSync(statePath, 'utf8'));
     } catch (e) {
       return { x: undefined, y: undefined, width: 1200, height: 800 };
     }
@@ -23,7 +27,45 @@ class WindowStateManager {
   }
 }
 
-// ===== Window Management =====
+// ===== View Layout =====
+function calcBounds(count, index, totalW, totalH) {
+  if (count === 1) return { x: 0, y: 0, width: totalW, height: totalH };
+  if (count <= 3) {
+    const w = Math.floor(totalW / count);
+    const isLast = index === count - 1;
+    return { x: w * index, y: 0, width: isLast ? totalW - w * index : w, height: totalH };
+  }
+  // 2x2 grid
+  const w = Math.floor(totalW / 2);
+  const h = Math.floor(totalH / 2);
+  const col = index % 2;
+  const row = Math.floor(index / 2);
+  return {
+    x: col * w,
+    y: row * h,
+    width: col === 1 ? totalW - w : w,
+    height: row === 1 ? totalH - h : h,
+  };
+}
+
+function updateViewLayout(selectedAIs) {
+  if (!mainWindow || !viewsVisible) return;
+  const activeAIs = selectedAIs.filter(ai => ai !== '');
+  const count = activeAIs.length;
+  const cb = mainWindow.getContentBounds();
+  const viewH = cb.height - INPUT_HEIGHT;
+
+  Object.keys(views).forEach(id => {
+    const activeIdx = activeAIs.indexOf(id);
+    if (activeIdx === -1) {
+      views[id].setBounds({ x: 0, y: 0, width: 0, height: 0 });
+    } else {
+      views[id].setBounds(calcBounds(count, activeIdx, cb.width, viewH));
+    }
+  });
+}
+
+// ===== Window & Views Setup =====
 function createWindow() {
   const savedState = WindowStateManager.load();
 
@@ -33,71 +75,141 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false,
-      webviewTag: true,
+      spellcheck: false,
     }
   });
 
   mainWindow.loadFile('index.html');
   setupWindowEventHandlers();
+  createBrowserViews();
+  setupPeriodicFocusReclaim();
+}
+
+function createBrowserViews() {
+  const urls = {
+    chatgpt: 'https://chatgpt.com/',
+    perplexity: 'https://www.perplexity.ai/',
+    gemini: 'https://gemini.google.com/',
+    grok: 'https://grok.com/',
+  };
+
+  Object.entries(urls).forEach(([id, url]) => {
+    const view = new BrowserView({
+      webPreferences: {
+        session: session.fromPartition(`persist:${id}`),
+        spellcheck: false,
+      }
+    });
+    mainWindow.addBrowserView(view);
+    view.webContents.loadURL(url);
+    view.webContents.on('did-finish-load', () => {
+      // Reclaim focus to main renderer after AI page finishes loading
+      setTimeout(() => {
+        if (!mainWindow?.isDestroyed()) {
+          mainWindow.webContents.focus();
+          mainWindow.webContents.send('focus-input');
+        }
+      }, 500);
+    });
+    views[id] = view;
+  });
+
+  updateViewLayout(currentSettings);
 }
 
 function setupWindowEventHandlers() {
-  // Save window state on resize/move
   mainWindow.on('resize', () => {
     WindowStateManager.save(mainWindow.getBounds());
+    updateViewLayout(currentSettings);
   });
-  mainWindow.on('move', () => {
-    WindowStateManager.save(mainWindow.getBounds());
-  });
-
-  // Handle window focus events
+  mainWindow.on('move', () => WindowStateManager.save(mainWindow.getBounds()));
   mainWindow.on('focus', () => {
-    mainWindow.webContents.send('clear-preload');
+    mainWindow.webContents.focus();
+    setTimeout(() => mainWindow.webContents.send('focus-input'), 50);
   });
 }
 
+// Periodically reclaim TSF context from BrowserViews back to main renderer
+function setupPeriodicFocusReclaim() {
+  setInterval(() => {
+    if (!mainWindow?.isDestroyed() && mainWindow.isFocused()) {
+      mainWindow.webContents.focus();
+    }
+  }, 3000);
+}
+
 // ===== App Initialization =====
-app.whenReady().then(async () => {
+app.whenReady().then(() => {
   createWindow();
   setupGlobalShortcuts();
 });
 
 function setupGlobalShortcuts() {
-  // Global shortcut: Ctrl+Shift+Alt+H -> focus chat input
   globalShortcut.register('Control+Shift+Alt+H', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) {
-        mainWindow.restore();
-      }
-      mainWindow.focus();
-      focusChat();
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+    setTimeout(() => {
+      mainWindow.webContents.focus();
+      mainWindow.webContents.send('focus-input');
+    }, TIMING_SHORTCUT_DELAY);
+  });
+}
+
+const TIMING_SHORTCUT_DELAY = 100;
+
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+// ===== IPC Handlers =====
+ipcMain.on('send-message', async (event, message) => {
+  clipboard.writeText(message);
+  const activeAIs = currentSettings.filter(ai => ai !== '');
+  const dispatchMap = {
+    chatgpt: () => handlers.sendToChatGPT(views.chatgpt.webContents, message),
+    perplexity: () => handlers.sendToPerplexity(views.perplexity.webContents, message),
+    gemini: () => handlers.sendToGemini(views.gemini.webContents, message),
+    grok: () => handlers.sendToGrok(views.grok.webContents, message),
+  };
+  const promises = activeAIs
+    .filter(ai => dispatchMap[ai])
+    .map(ai => dispatchMap[ai]().catch(err => console.error(`${ai} error:`, err)));
+  await Promise.allSettled(promises);
+  mainWindow.webContents.focus();
+  mainWindow.webContents.send('focus-input');
+});
+
+ipcMain.on('settings-changed', (event, aiArray) => {
+  currentSettings = aiArray;
+  updateViewLayout(currentSettings);
+});
+
+ipcMain.on('reclaim-focus', () => {
+  if (!mainWindow?.isDestroyed()) mainWindow.webContents.focus();
+});
+
+ipcMain.on('reload-views', (event, ignoreCache) => {
+  const activeAIs = currentSettings.filter(ai => ai !== '');
+  activeAIs.forEach(id => {
+    if (views[id]) {
+      ignoreCache
+        ? views[id].webContents.reloadIgnoringCache()
+        : views[id].webContents.reload();
     }
   });
-
-}
-
-app.on('will-quit', () => {
-  globalShortcut.unregisterAll();
 });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+// Hide BrowserViews so the settings modal (HTML) is visible
+ipcMain.on('hide-views', () => {
+  viewsVisible = false;
+  Object.values(views).forEach(v => v.setBounds({ x: 0, y: 0, width: 0, height: 0 }));
 });
 
-// ===== Message Handling =====
-
-ipcMain.on('send-message', (event, message) => {
-  // Copy message to clipboard
-  clipboard.writeText(message);
-  console.log('Message copied to clipboard:', message);
-
-  event.reply('dispatch-message', message);
+// Restore BrowserView layout after settings modal is closed
+ipcMain.on('show-views', () => {
+  viewsVisible = true;
+  updateViewLayout(currentSettings);
 });
-
-function focusChat() {
-  mainWindow.webContents.send('focus-chat');
-}
-
 
 // Auto reload (development)
 if (process.env.NODE_ENV === 'development') {
