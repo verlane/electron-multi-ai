@@ -18,6 +18,7 @@ let mainWindow;
 const views = {};
 let currentSettings = ['chatgpt', 'perplexity', 'grok', ''];
 let viewsVisible = true;
+let focusReclaimer;
 
 // ===== Window State =====
 class WindowStateManager {
@@ -99,9 +100,10 @@ function createWindow() {
   });
 
   mainWindow.loadFile('index.html');
+  focusReclaimer = createFocusReclaimer();
   setupWindowEventHandlers();
   createBrowserViews();
-  setupPeriodicFocusReclaim();
+  focusReclaimer.start();
 }
 
 function createBrowserViews() {
@@ -132,6 +134,7 @@ function createBrowserViews() {
         }
       }, 500);
     });
+    view.webContents.on('focus', () => focusReclaimer.pause());
     views[id] = view;
   });
 
@@ -145,19 +148,32 @@ function setupWindowEventHandlers() {
   });
   mainWindow.on('move', () => WindowStateManager.save(mainWindow.getBounds()));
   mainWindow.on('focus', () => {
+    focusReclaimer.resume();
     mainWindow.webContents.focus();
     setTimeout(() => mainWindow.webContents.send('focus-input'), 50);
   });
+  mainWindow.on('blur', () => focusReclaimer.pause());
+  mainWindow.webContents.on('focus', () => focusReclaimer.resume());
 }
 
-// Periodically reclaim TSF context from BrowserViews back to main renderer
-function setupPeriodicFocusReclaim() {
-  const timer = setInterval(() => {
-    if (!mainWindow?.isDestroyed() && mainWindow.isFocused()) {
-      mainWindow.webContents.focus();
-    }
-  }, 3000);
-  mainWindow.on('closed', () => clearInterval(timer));
+// Periodically reclaim TSF context from BrowserViews back to main renderer.
+// Pauses when user clicks a BrowserView; resumes when user returns to main input area.
+function createFocusReclaimer() {
+  let paused = false;
+  let timer = null;
+
+  return {
+    start() {
+      timer = setInterval(() => {
+        if (!paused && !mainWindow?.isDestroyed() && mainWindow.isFocused()) {
+          mainWindow.webContents.focus();
+        }
+      }, 3000);
+      mainWindow.on('closed', () => clearInterval(timer));
+    },
+    pause() { paused = true; },
+    resume() { paused = false; },
+  };
 }
 
 // ===== App Initialization =====
@@ -195,6 +211,7 @@ ipcMain.on('send-message', async (event, message) => {
     .filter(ai => dispatchMap[ai])
     .map(ai => dispatchMap[ai]().catch(err => console.error(`${ai} error:`, err)));
   await Promise.allSettled(promises);
+  focusReclaimer.resume();
   mainWindow.webContents.focus();
   mainWindow.webContents.send('focus-input');
 });
