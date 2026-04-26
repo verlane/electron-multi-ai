@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { app, BrowserWindow, BrowserView, ipcMain, clipboard, globalShortcut, session } = require('electron');
+const { app, BrowserWindow, BrowserView, ipcMain, clipboard, globalShortcut, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const handlers = require('./src/platform-handlers.js');
@@ -35,6 +35,14 @@ class WindowStateManager {
     } catch (e) {
       console.error('Failed to save window state:', e.message);
     }
+  }
+}
+
+function isExternalUrl(url, baseUrl) {
+  try {
+    return new URL(url).hostname !== new URL(baseUrl).hostname;
+  } catch {
+    return false;
   }
 }
 
@@ -106,6 +114,16 @@ function createBrowserViews() {
     });
     mainWindow.addBrowserView(view);
     view.webContents.loadURL(url);
+    view.webContents.setWindowOpenHandler(({ url }) => {
+      shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    view.webContents.on('will-navigate', (event, url) => {
+      if (isExternalUrl(url, VIEW_URLS[id])) {
+        event.preventDefault();
+        shell.openExternal(url);
+      }
+    });
     view.webContents.on('did-finish-load', () => {
       setTimeout(() => {
         if (!mainWindow?.isDestroyed()) {
