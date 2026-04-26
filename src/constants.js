@@ -94,16 +94,4 @@ const PLATFORMS = {
     retryDelay: 1000
   }
 };
-
-const TIMING = {
-  INITIAL_FOCUS_DELAY: 3000,
-  MODAL_CHECK_INTERVAL: 1000,
-  BUTTON_RETRY_DELAY: 500
-};
-
-const EVENTS = {
-  TEXTAREA: ['focus', 'input', 'change', 'keyup', 'keydown'],
-  CONTENTEDITABLE: ['input', 'keyup', 'change', 'blur', 'focus']
-};
-
-module.exports = { PLATFORMS, TIMING, EVENTS };
+module.exports = { PLATFORMS };
