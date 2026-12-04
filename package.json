@@ -11,7 +11,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win --linux",
+    "build": "electron-builder --win portable --x64 --config.npmRebuild=false --config.win.signAndEditExecutable=false",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
@@ -23,6 +23,7 @@
   },
   "build": {
     "appId": "com.yourcompany.electron-multi-ai",
+    "electronVersion": "24.8.6",
     "productName": "Multi AI Chat",
     "directories": {
       "output": "dist"
