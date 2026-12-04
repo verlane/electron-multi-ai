@@ -16,6 +16,7 @@ const statePath = path.join(app.getPath('userData'), 'window-state.json');
 
 let mainWindow;
 const views = {};
+const pendingDispatches = new Map();
 let currentSettings = [];
 let viewsVisible = true;
 let focusReclaimer;
@@ -138,7 +139,6 @@ function createBrowserView(id) {
   contents.on('focus', () => focusReclaimer.pause());
 
   views[id] = view;
-  if (!viewsVisible) view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
   mainWindow.addBrowserView(view);
   loadProvider(id, contents);
 }
@@ -155,12 +155,24 @@ function removeBrowserView(id) {
   const view = views[id];
   const contents = view.webContents;
   delete views[id];
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.removeBrowserView(view);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.removeBrowserView(view);
+    const pending = pendingDispatches.get(contents);
+    if (pending) {
+      // Electron 24 keeps the reply listener until the renderer responds.
+      pending.closeWhenDone = true;
+      return;
+    }
+  }
+  closeContents(contents);
+}
+
+function closeContents(contents) {
   if (contents && !contents.isDestroyed()) contents.close();
 }
 
 function syncBrowserViews() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || !viewsVisible) return;
   Object.keys(views).filter(id => !currentSettings.includes(id)).forEach(removeBrowserView);
   currentSettings.filter(id => !views[id]).forEach(createBrowserView);
   updateViewLayout();
@@ -186,6 +198,8 @@ function setupWindowEventHandlers() {
   window.once('closed', () => {
     mainWindow = null;
     Object.keys(views).forEach(removeBrowserView);
+    pendingDispatches.forEach((_, contents) => closeContents(contents));
+    pendingDispatches.clear();
   });
 }
 
@@ -239,10 +253,19 @@ ipcMain.on('send-message', async (event, message) => {
   await Promise.allSettled(currentSettings.map(async id => {
     const contents = views[id]?.webContents;
     if (!contents || contents.isDestroyed()) return;
+    const pending = pendingDispatches.get(contents) || { count: 0, closeWhenDone: false };
+    pendingDispatches.set(contents, pending);
+    pending.count += 1;
     try {
       await dispatchMap[id](contents, message);
     } catch (error) {
       if (!contents.isDestroyed()) console.error(`${id} error:`, error);
+    } finally {
+      pending.count -= 1;
+      if (pending.count === 0) {
+        pendingDispatches.delete(contents);
+        if (pending.closeWhenDone) closeContents(contents);
+      }
     }
   }));
   focusReclaimer.resume();
@@ -275,7 +298,7 @@ ipcMain.on('hide-views', () => {
 // Restore BrowserView layout after settings modal is closed
 ipcMain.on('show-views', () => {
   viewsVisible = true;
-  updateViewLayout();
+  syncBrowserViews();
 });
 
 // Auto reload (development)
