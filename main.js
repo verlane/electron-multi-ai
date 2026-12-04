@@ -16,7 +16,7 @@ const statePath = path.join(app.getPath('userData'), 'window-state.json');
 
 let mainWindow;
 const views = {};
-let currentSettings = ['chatgpt', 'perplexity', 'grok', ''];
+let currentSettings = [];
 let viewsVisible = true;
 let focusReclaimer;
 
@@ -68,21 +68,26 @@ function calcBounds(count, index, totalW, totalH) {
   };
 }
 
-function updateViewLayout(selectedAIs) {
-  if (!mainWindow || !viewsVisible) return;
-  const activeAIs = selectedAIs.filter(ai => ai !== '');
-  const count = activeAIs.length;
+function updateViewLayout() {
+  if (!mainWindow || mainWindow.isDestroyed() || !viewsVisible) return;
   const cb = mainWindow.getContentBounds();
   const viewH = cb.height - INPUT_HEIGHT;
 
-  Object.keys(views).forEach(id => {
-    const activeIdx = activeAIs.indexOf(id);
-    if (activeIdx === -1) {
-      views[id].setBounds({ x: 0, y: 0, width: 0, height: 0 });
-    } else {
-      views[id].setBounds(calcBounds(count, activeIdx, cb.width, viewH));
-    }
+  currentSettings.forEach((id, index) => {
+    views[id]?.setBounds(calcBounds(currentSettings.length, index, cb.width, viewH));
   });
+}
+
+function getMainContents() {
+  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  const contents = mainWindow.webContents;
+  return contents && !contents.isDestroyed() ? contents : null;
+}
+
+function focusMainInput() {
+  const contents = getMainContents();
+  contents?.focus();
+  contents?.send('focus-input');
 }
 
 // ===== Window & Views Setup =====
@@ -99,61 +104,89 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadFile('index.html');
   focusReclaimer = createFocusReclaimer();
   setupWindowEventHandlers();
-  createBrowserViews();
   focusReclaimer.start();
+  mainWindow.loadFile('index.html').catch(error => {
+    if (getMainContents()) console.error('Failed to load main window:', error);
+  });
 }
 
-function createBrowserViews() {
-  Object.entries(VIEW_URLS).forEach(([id, url]) => {
-    const view = new BrowserView({
-      webPreferences: {
-        session: session.fromPartition(`persist:${id}`),
-        spellcheck: false,
-      }
-    });
-    mainWindow.addBrowserView(view);
-    view.webContents.loadURL(url);
-    view.webContents.setWindowOpenHandler(({ url }) => {
-      shell.openExternal(url);
-      return { action: 'deny' };
-    });
-    view.webContents.on('will-navigate', (event, url) => {
-      if (isExternalUrl(url, VIEW_URLS[id])) {
-        event.preventDefault();
-        shell.openExternal(url);
-      }
-    });
-    view.webContents.on('did-finish-load', () => {
-      setTimeout(() => {
-        if (!mainWindow?.isDestroyed()) {
-          mainWindow.webContents.focus();
-          mainWindow.webContents.send('focus-input');
-        }
-      }, 500);
-    });
-    view.webContents.on('focus', () => focusReclaimer.pause());
-    views[id] = view;
+function createBrowserView(id) {
+  const view = new BrowserView({
+    webPreferences: {
+      session: session.fromPartition(`persist:${id}`),
+      spellcheck: false,
+    }
   });
+  const contents = view.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (isExternalUrl(url, VIEW_URLS[id])) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+  contents.on('did-finish-load', () => {
+    setTimeout(() => {
+      if (viewsVisible && views[id] === view) focusMainInput();
+    }, 500);
+  });
+  contents.on('focus', () => focusReclaimer.pause());
 
-  updateViewLayout(currentSettings);
+  views[id] = view;
+  if (!viewsVisible) view.setBounds({ x: 0, y: 0, width: 0, height: 0 });
+  mainWindow.addBrowserView(view);
+  loadProvider(id, contents);
+}
+
+function loadProvider(id, contents) {
+  contents.loadURL(VIEW_URLS[id]).catch(error => {
+    if (!contents.isDestroyed() && error.code !== 'ERR_ABORTED') {
+      console.error(`Failed to load ${id}:`, error);
+    }
+  });
+}
+
+function removeBrowserView(id) {
+  const view = views[id];
+  const contents = view.webContents;
+  delete views[id];
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.removeBrowserView(view);
+  if (contents && !contents.isDestroyed()) contents.close();
+}
+
+function syncBrowserViews() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  Object.keys(views).filter(id => !currentSettings.includes(id)).forEach(removeBrowserView);
+  currentSettings.filter(id => !views[id]).forEach(createBrowserView);
+  updateViewLayout();
 }
 
 function setupWindowEventHandlers() {
-  mainWindow.on('resize', () => {
-    WindowStateManager.save(mainWindow.getBounds());
-    updateViewLayout(currentSettings);
+  const window = mainWindow;
+  const saveBounds = () => {
+    if (!window.isDestroyed()) WindowStateManager.save(window.getBounds());
+  };
+  window.on('resize', () => {
+    saveBounds();
+    updateViewLayout();
   });
-  mainWindow.on('move', () => WindowStateManager.save(mainWindow.getBounds()));
-  mainWindow.on('focus', () => {
+  window.on('move', saveBounds);
+  window.on('focus', () => {
     focusReclaimer.resume();
-    mainWindow.webContents.focus();
-    setTimeout(() => mainWindow.webContents.send('focus-input'), 50);
+    getMainContents()?.focus();
+    setTimeout(() => getMainContents()?.send('focus-input'), 50);
   });
-  mainWindow.on('blur', () => focusReclaimer.pause());
-  mainWindow.webContents.on('focus', () => focusReclaimer.resume());
+  window.on('blur', () => focusReclaimer.pause());
+  window.webContents.on('focus', () => focusReclaimer.resume());
+  window.once('closed', () => {
+    mainWindow = null;
+    Object.keys(views).forEach(removeBrowserView);
+  });
 }
 
 // Periodically reclaim TSF context from BrowserViews back to main renderer.
@@ -165,8 +198,8 @@ function createFocusReclaimer() {
   return {
     start() {
       timer = setInterval(() => {
-        if (!paused && !mainWindow?.isDestroyed() && mainWindow.isFocused()) {
-          mainWindow.webContents.focus();
+        if (!paused && mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()) {
+          getMainContents()?.focus();
         }
       }, 3000);
       mainWindow.on('closed', () => clearInterval(timer));
@@ -184,13 +217,10 @@ app.whenReady().then(() => {
 
 function setupGlobalShortcuts() {
   globalShortcut.register('Control+Shift+Alt+H', () => {
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
-    setTimeout(() => {
-      mainWindow.webContents.focus();
-      mainWindow.webContents.send('focus-input');
-    }, TIMING_SHORTCUT_DELAY);
+    setTimeout(focusMainInput, TIMING_SHORTCUT_DELAY);
   });
 }
 
@@ -200,37 +230,39 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 // ===== IPC Handlers =====
 ipcMain.on('send-message', async (event, message) => {
   clipboard.writeText(message);
-  const activeAIs = currentSettings.filter(ai => ai !== '');
   const dispatchMap = {
-    chatgpt: () => handlers.sendToChatGPT(views.chatgpt.webContents, message),
-    perplexity: () => handlers.sendToPerplexity(views.perplexity.webContents, message),
-    gemini: () => handlers.sendToGemini(views.gemini.webContents, message),
-    grok: () => handlers.sendToGrok(views.grok.webContents, message),
+    chatgpt: handlers.sendToChatGPT,
+    perplexity: handlers.sendToPerplexity,
+    gemini: handlers.sendToGemini,
+    grok: handlers.sendToGrok,
   };
-  const promises = activeAIs
-    .filter(ai => dispatchMap[ai])
-    .map(ai => dispatchMap[ai]().catch(err => console.error(`${ai} error:`, err)));
-  await Promise.allSettled(promises);
+  await Promise.allSettled(currentSettings.map(async id => {
+    const contents = views[id]?.webContents;
+    if (!contents || contents.isDestroyed()) return;
+    try {
+      await dispatchMap[id](contents, message);
+    } catch (error) {
+      if (!contents.isDestroyed()) console.error(`${id} error:`, error);
+    }
+  }));
   focusReclaimer.resume();
-  mainWindow.webContents.focus();
-  mainWindow.webContents.send('focus-input');
+  focusMainInput();
 });
 
 ipcMain.on('settings-changed', (event, aiArray) => {
-  currentSettings = aiArray;
-  updateViewLayout(currentSettings);
+  if (!Array.isArray(aiArray)) return;
+  currentSettings = [...new Set(aiArray.filter(id => typeof id === 'string' && Object.hasOwn(VIEW_URLS, id)))];
+  syncBrowserViews();
 });
 
 ipcMain.on('reclaim-focus', () => {
-  if (!mainWindow?.isDestroyed()) mainWindow.webContents.focus();
+  getMainContents()?.focus();
 });
 
 ipcMain.on('reload-views', () => {
-  const activeAIs = currentSettings.filter(ai => ai !== '');
-  activeAIs.forEach(id => {
-    if (views[id] && VIEW_URLS[id]) {
-      views[id].webContents.loadURL(VIEW_URLS[id]);
-    }
+  currentSettings.forEach(id => {
+    const contents = views[id]?.webContents;
+    if (contents && !contents.isDestroyed()) loadProvider(id, contents);
   });
 });
 
@@ -243,7 +275,7 @@ ipcMain.on('hide-views', () => {
 // Restore BrowserView layout after settings modal is closed
 ipcMain.on('show-views', () => {
   viewsVisible = true;
-  updateViewLayout(currentSettings);
+  updateViewLayout();
 });
 
 // Auto reload (development)
