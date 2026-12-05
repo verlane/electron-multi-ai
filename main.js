@@ -3,7 +3,7 @@ const { app, BrowserWindow, BrowserView, ipcMain, clipboard, globalShortcut, ses
 const fs = require('fs');
 const path = require('path');
 const handlers = require('./src/platform-handlers.js');
-const { AUTH_HOSTNAMES } = require('./src/constants.js');
+const { isAuthUrl, isSameHost, isSafeExternalUrl } = require('./src/link-policy.js');
 
 const INPUT_HEIGHT = 70;
 const TIMING_SHORTCUT_DELAY = 100;
@@ -41,23 +41,26 @@ class WindowStateManager {
   }
 }
 
-function isExternalUrl(url, baseUrl) {
-  try {
-    return new URL(url).hostname !== new URL(baseUrl).hostname;
-  } catch {
-    return false;
-  }
+function openExternal(url) {
+  if (isSafeExternalUrl(url)) shell.openExternal(url);
 }
 
-// OAuth/login navigations stay inside the app so auth cookies land in the
-// view's session partition instead of leaking to the system browser.
-function isAuthUrl(url) {
-  try {
-    const host = new URL(url).hostname;
-    return AUTH_HOSTNAMES.some(h => host === h || host.endsWith('.' + h));
-  } catch {
-    return false;
-  }
+// Applied to each provider view and to every OAuth popup it opens: only the
+// provider itself and login pages stay in-app, everything else goes out.
+function attachLinkGuards(contents, id) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isAuthUrl(url)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { parent: mainWindow } };
+    }
+    openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (isSameHost(url, VIEW_URLS[id]) || isAuthUrl(url)) return;
+    event.preventDefault();
+    openExternal(url);
+  });
+  contents.on('did-create-window', popup => attachLinkGuards(popup.webContents, id));
 }
 
 // ===== View Layout =====
@@ -133,18 +136,7 @@ function createBrowserView(id) {
     }
   });
   const contents = view.webContents;
-  contents.setWindowOpenHandler(({ url }) => {
-    // Keep OAuth popups in-app (same session); send real external links out.
-    if (isAuthUrl(url)) return { action: 'allow' };
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  contents.on('will-navigate', (event, url) => {
-    if (isExternalUrl(url, VIEW_URLS[id]) && !isAuthUrl(url)) {
-      event.preventDefault();
-      shell.openExternal(url);
-    }
-  });
+  attachLinkGuards(contents, id);
   contents.on('did-finish-load', () => {
     setTimeout(() => {
       if (viewsVisible && views[id] === view) focusMainInput();

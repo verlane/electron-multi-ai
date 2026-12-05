@@ -1,15 +1,25 @@
-// OAuth/login hostnames that must stay inside the app (not opened externally)
-const AUTH_HOSTNAMES = [
-  'accounts.google.com',
-  'accounts.youtube.com',
-  'auth.openai.com',
-  'auth0.openai.com',
-  'appleid.apple.com',
-  'login.microsoftonline.com',
-  'login.live.com',
-  'x.com',
-  'twitter.com'
+// OAuth/login hosts that must stay inside the app (not opened externally).
+// `paths` narrows hosts that also serve ordinary content to their login flows.
+const AUTH_HOSTS = [
+  { host: 'accounts.google.com' },
+  { host: 'accounts.youtube.com' },
+  { host: 'auth.openai.com' },
+  { host: 'auth0.openai.com' },
+  { host: 'accounts.x.ai' },
+  { host: 'appleid.apple.com' },
+  { host: 'login.microsoftonline.com' },
+  { host: 'login.live.com' },
+  { host: 'x.com', paths: ['/i/oauth2', '/i/flow', '/oauth', '/login'] },
+  { host: 'twitter.com', paths: ['/i/oauth2', '/i/flow', '/oauth', '/login'] }
 ];
+
+// Shared timing for clicking a submit button and confirming the send landed.
+const SUBMIT_TIMING = {
+  buttonPollCount: 15,
+  buttonPollDelay: 200,
+  sentCheckCount: 10,
+  sentCheckDelay: 200
+};
 
 // Platform configurations and selectors
 const PLATFORMS = {
@@ -103,12 +113,10 @@ const PLATFORMS = {
       ]
     },
     type: 'contenteditable',
-    submitDelay: 500,
-    submitPollCount: 15,
-    submitPollDelay: 200,
+    submitDelay: 200,
     focusDelay: 200,
     retryCount: 5,
     retryDelay: 1000
   }
 };
-module.exports = { PLATFORMS, AUTH_HOSTNAMES };
+module.exports = { PLATFORMS, AUTH_HOSTS, SUBMIT_TIMING };
