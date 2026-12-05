@@ -1,4 +1,4 @@
-const { PLATFORMS } = require('./constants.js');
+const { PLATFORMS, SUBMIT_TIMING } = require('./constants.js');
 
 const findElement = `
   const findElement = (selectors) => {
@@ -7,6 +7,57 @@ const findElement = `
       if (el) return el;
     }
     return null;
+  };
+`;
+
+const sleep = `
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+`;
+
+// Clicks the first visible, enabled submit button, then confirms the send by
+// watching the editor empty out. Only when the text is still there after the
+// whole check window does it fall back to an Enter key, so a slow but
+// successful click is not followed by a second submission.
+const submitWithFallback = `
+  const submitWithFallback = async (editor, selectors) => {
+    const timing = ${JSON.stringify(SUBMIT_TIMING)};
+    const readText = el => (el.tagName === 'TEXTAREA' ? el.value : el.textContent) || '';
+    const isSent = () => !editor.isConnected || !readText(editor).trim();
+    const isUsable = b => b.offsetParent !== null && !b.disabled &&
+      b.getAttribute('aria-disabled') !== 'true';
+    const findSubmit = () => {
+      for (const selector of selectors) {
+        const btn = Array.from(document.querySelectorAll(selector)).find(isUsable);
+        if (btn) return btn;
+      }
+      return null;
+    };
+    const waitUntilSent = async () => {
+      for (let i = 0; i < timing.sentCheckCount; i++) {
+        await sleep(timing.sentCheckDelay);
+        if (isSent()) return true;
+      }
+      return false;
+    };
+    const pressEnter = () => {
+      ['keydown', 'keypress', 'keyup'].forEach(type => editor.dispatchEvent(
+        new KeyboardEvent(type, { bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })
+      ));
+    };
+
+    if (!readText(editor).trim()) return { success: false, error: 'Text was not inserted' };
+    let btn = null;
+    for (let i = 0; i < timing.buttonPollCount && !btn; i++) {
+      btn = findSubmit();
+      if (!btn) await sleep(timing.buttonPollDelay);
+    }
+    if (btn) {
+      btn.click();
+      if (await waitUntilSent()) return { success: true };
+    }
+    pressEnter();
+    if (await waitUntilSent()) return { success: true };
+    return { success: false, error: btn ? 'Click and Enter both ignored' : 'Submit button not found' };
   };
 `;
 
@@ -43,8 +94,10 @@ async function sendToChatGPT(webContents, message) {
 async function sendToPerplexity(webContents, message) {
   const config = PLATFORMS.PERPLEXITY;
   return webContents.executeJavaScript(`
-    (() => new Promise((resolve) => {
+    (async () => {
       ${findElement}
+      ${sleep}
+      ${submitWithFallback}
       const updateReactState = (el, value) => {
         const key = Object.keys(el).find(k =>
           k.startsWith('__reactInternalInstance') || k.startsWith('__reactFiber')
@@ -62,49 +115,40 @@ async function sendToPerplexity(webContents, message) {
           el.dispatchEvent(ev);
         });
       };
-      const attemptInput = (retry = 0) => {
-        const editor = findElement(${JSON.stringify(config.selectors.editor)});
-        if (!editor) {
-          if (retry < ${config.retryCount}) {
-            setTimeout(() => attemptInput(retry + 1), ${config.retryDelay});
-            return;
-          }
-          resolve({ success: false, error: 'Editor not found' });
-          return;
+
+      let editor = findElement(${JSON.stringify(config.selectors.editor)});
+      for (let retry = 0; !editor && retry < ${config.retryCount}; retry++) {
+        await sleep(${config.retryDelay});
+        editor = findElement(${JSON.stringify(config.selectors.editor)});
+      }
+      if (!editor) return { success: false, error: 'Editor not found' };
+
+      editor.focus();
+      await sleep(${config.focusDelay});
+      const text = ${JSON.stringify(message)};
+      if (editor.tagName === 'TEXTAREA') {
+        editor.value = '';
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+        setter.call(editor, text);
+        dispatchEvents(editor, ['focus', 'input', 'change', 'keyup', 'keydown']);
+        updateReactState(editor, text);
+      } else {
+        editor.innerHTML = '<p><br></p>';
+        const range = document.createRange();
+        const sel = window.getSelection();
+        const p = editor.querySelector('p');
+        if (p) { range.setStart(p, 0); range.collapse(true); sel.removeAllRanges(); sel.addRange(range); }
+        document.execCommand('insertText', false, text);
+        if (!editor.textContent.includes(text)) {
+          const fallback = document.createElement('p');
+          fallback.textContent = text;
+          editor.replaceChildren(fallback);
+          dispatchEvents(editor, ['input', 'keyup', 'change', 'blur', 'focus']);
         }
-        editor.focus();
-        setTimeout(() => {
-          const text = ${JSON.stringify(message)};
-          if (editor.tagName === 'TEXTAREA') {
-            editor.value = '';
-            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-            setter.call(editor, text);
-            dispatchEvents(editor, ['focus', 'input', 'change', 'keyup', 'keydown']);
-            updateReactState(editor, text);
-          } else {
-            editor.innerHTML = '<p><br></p>';
-            const range = document.createRange();
-            const sel = window.getSelection();
-            const p = editor.querySelector('p');
-            if (p) { range.setStart(p, 0); range.collapse(true); sel.removeAllRanges(); sel.addRange(range); }
-            document.execCommand('insertText', false, text);
-            if (!editor.textContent.includes(text)) {
-              editor.innerHTML = '<p>' + text + '</p>';
-              dispatchEvents(editor, ['input', 'keyup', 'change', 'blur', 'focus']);
-            }
-          }
-          setTimeout(() => {
-            const btn = findElement(${JSON.stringify(config.selectors.submitButton)});
-            if (btn) {
-              if (!btn.disabled) btn.click();
-              else setTimeout(() => { if (!btn.disabled) btn.click(); }, 500);
-            }
-          }, ${config.submitDelay});
-          resolve({ success: true });
-        }, ${config.focusDelay});
-      };
-      attemptInput();
-    }))();
+      }
+      await sleep(${config.submitDelay});
+      return submitWithFallback(editor, ${JSON.stringify(config.selectors.submitButton)});
+    })();
   `);
 }
 
@@ -113,7 +157,8 @@ async function sendToGemini(webContents, message) {
   return webContents.executeJavaScript(`
     (async () => {
       ${findElement}
-      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      ${sleep}
+      ${submitWithFallback}
       const editor = findElement(${JSON.stringify(config.selectors.editor)});
       if (!editor) return { success: false, error: 'Editor not found' };
 
@@ -127,15 +172,8 @@ async function sendToGemini(webContents, message) {
       document.execCommand('delete', false);
       await sleep(50);
       document.execCommand('insertText', false, ${JSON.stringify(message)});
-      await sleep(100);
-
-      const btn = findElement(${JSON.stringify(config.selectors.submitButton)});
-      if (!btn) return { success: false, error: 'Submit button not found' };
-      if (btn.getAttribute('aria-disabled') !== 'true') { btn.click(); return { success: true }; }
-      await sleep(300);
-      const btn2 = findElement(${JSON.stringify(config.selectors.submitButton)});
-      if (btn2 && btn2.getAttribute('aria-disabled') !== 'true') { btn2.click(); return { success: true }; }
-      return { success: false, error: 'Button still disabled' };
+      await sleep(${config.submitDelay});
+      return submitWithFallback(editor, ${JSON.stringify(config.selectors.submitButton)});
     })();
   `);
 }

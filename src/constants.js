@@ -1,3 +1,26 @@
+// OAuth/login hosts that must stay inside the app (not opened externally).
+// `paths` narrows hosts that also serve ordinary content to their login flows.
+const AUTH_HOSTS = [
+  { host: 'accounts.google.com' },
+  { host: 'accounts.youtube.com' },
+  { host: 'auth.openai.com' },
+  { host: 'auth0.openai.com' },
+  { host: 'accounts.x.ai' },
+  { host: 'appleid.apple.com' },
+  { host: 'login.microsoftonline.com' },
+  { host: 'login.live.com' },
+  { host: 'x.com', paths: ['/i/oauth2', '/i/flow', '/oauth', '/login'] },
+  { host: 'twitter.com', paths: ['/i/oauth2', '/i/flow', '/oauth', '/login'] }
+];
+
+// Shared timing for clicking a submit button and confirming the send landed.
+const SUBMIT_TIMING = {
+  buttonPollCount: 15,
+  buttonPollDelay: 200,
+  sentCheckCount: 10,
+  sentCheckDelay: 200
+};
+
 // Platform configurations and selectors
 const PLATFORMS = {
   CHATGPT: {
@@ -36,7 +59,8 @@ const PLATFORMS = {
       submitButton: [
         'button[data-testid="submit-button"]',
         'button[aria-label="Submit"]',
-        'button[aria-label*="제출"]'
+        'button[aria-label*="제출"]',
+        'button[aria-label*="送信"]'
       ]
     },
     type: 'hybrid', // can be textarea or contenteditable
@@ -84,7 +108,8 @@ const PLATFORMS = {
         'button.send-button.submit',
         '.send-button-container button.send-button',
         'button[aria-label*="送信"]',
-        'button[aria-label*="Send"]'
+        'button[aria-label*="Send"]',
+        'button[mattooltip*="送信"]'
       ]
     },
     type: 'contenteditable',
@@ -94,4 +119,4 @@ const PLATFORMS = {
     retryDelay: 1000
   }
 };
-module.exports = { PLATFORMS };
+module.exports = { PLATFORMS, AUTH_HOSTS, SUBMIT_TIMING };

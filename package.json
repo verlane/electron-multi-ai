@@ -11,6 +11,7 @@
   },
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "build": "electron-builder --win portable --x64 --config.npmRebuild=false --config.win.signAndEditExecutable=false",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
