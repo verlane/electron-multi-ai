@@ -1,3 +1,16 @@
+// OAuth/login hostnames that must stay inside the app (not opened externally)
+const AUTH_HOSTNAMES = [
+  'accounts.google.com',
+  'accounts.youtube.com',
+  'auth.openai.com',
+  'auth0.openai.com',
+  'appleid.apple.com',
+  'login.microsoftonline.com',
+  'login.live.com',
+  'x.com',
+  'twitter.com'
+];
+
 // Platform configurations and selectors
 const PLATFORMS = {
   CHATGPT: {
@@ -36,7 +49,8 @@ const PLATFORMS = {
       submitButton: [
         'button[data-testid="submit-button"]',
         'button[aria-label="Submit"]',
-        'button[aria-label*="제출"]'
+        'button[aria-label*="제출"]',
+        'button[aria-label*="送信"]'
       ]
     },
     type: 'hybrid', // can be textarea or contenteditable
@@ -84,14 +98,17 @@ const PLATFORMS = {
         'button.send-button.submit',
         '.send-button-container button.send-button',
         'button[aria-label*="送信"]',
-        'button[aria-label*="Send"]'
+        'button[aria-label*="Send"]',
+        'button[mattooltip*="送信"]'
       ]
     },
     type: 'contenteditable',
-    submitDelay: 200,
+    submitDelay: 500,
+    submitPollCount: 15,
+    submitPollDelay: 200,
     focusDelay: 200,
     retryCount: 5,
     retryDelay: 1000
   }
 };
-module.exports = { PLATFORMS };
+module.exports = { PLATFORMS, AUTH_HOSTNAMES };

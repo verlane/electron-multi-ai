@@ -3,6 +3,7 @@ const { app, BrowserWindow, BrowserView, ipcMain, clipboard, globalShortcut, ses
 const fs = require('fs');
 const path = require('path');
 const handlers = require('./src/platform-handlers.js');
+const { AUTH_HOSTNAMES } = require('./src/constants.js');
 
 const INPUT_HEIGHT = 70;
 const TIMING_SHORTCUT_DELAY = 100;
@@ -43,6 +44,17 @@ class WindowStateManager {
 function isExternalUrl(url, baseUrl) {
   try {
     return new URL(url).hostname !== new URL(baseUrl).hostname;
+  } catch {
+    return false;
+  }
+}
+
+// OAuth/login navigations stay inside the app so auth cookies land in the
+// view's session partition instead of leaking to the system browser.
+function isAuthUrl(url) {
+  try {
+    const host = new URL(url).hostname;
+    return AUTH_HOSTNAMES.some(h => host === h || host.endsWith('.' + h));
   } catch {
     return false;
   }
@@ -122,11 +134,13 @@ function createBrowserView(id) {
   });
   const contents = view.webContents;
   contents.setWindowOpenHandler(({ url }) => {
+    // Keep OAuth popups in-app (same session); send real external links out.
+    if (isAuthUrl(url)) return { action: 'allow' };
     shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
-    if (isExternalUrl(url, VIEW_URLS[id])) {
+    if (isExternalUrl(url, VIEW_URLS[id]) && !isAuthUrl(url)) {
       event.preventDefault();
       shell.openExternal(url);
     }
@@ -257,7 +271,8 @@ ipcMain.on('send-message', async (event, message) => {
     pendingDispatches.set(contents, pending);
     pending.count += 1;
     try {
-      await dispatchMap[id](contents, message);
+      const result = await dispatchMap[id](contents, message);
+      if (result && !result.success) console.warn(`${id} send failed:`, result.error);
     } catch (error) {
       if (!contents.isDestroyed()) console.error(`${id} error:`, error);
     } finally {

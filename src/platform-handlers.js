@@ -10,6 +10,14 @@ const findElement = `
   };
 `;
 
+const pressEnter = `
+  const pressEnter = (el) => {
+    ['keydown', 'keypress', 'keyup'].forEach(type => el.dispatchEvent(
+      new KeyboardEvent(type, { bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })
+    ));
+  };
+`;
+
 async function sendToChatGPT(webContents, message) {
   const config = PLATFORMS.CHATGPT;
   return webContents.executeJavaScript(`
@@ -45,6 +53,7 @@ async function sendToPerplexity(webContents, message) {
   return webContents.executeJavaScript(`
     (() => new Promise((resolve) => {
       ${findElement}
+      ${pressEnter}
       const updateReactState = (el, value) => {
         const key = Object.keys(el).find(k =>
           k.startsWith('__reactInternalInstance') || k.startsWith('__reactFiber')
@@ -93,13 +102,25 @@ async function sendToPerplexity(webContents, message) {
               dispatchEvents(editor, ['input', 'keyup', 'change', 'blur', 'focus']);
             }
           }
-          setTimeout(() => {
+          // aria-label follows the UI language, so fall back to the composer's
+          // last button (the submit button appears there once text exists).
+          const findSubmit = () => {
             const btn = findElement(${JSON.stringify(config.selectors.submitButton)});
-            if (btn) {
-              if (!btn.disabled) btn.click();
-              else setTimeout(() => { if (!btn.disabled) btn.click(); }, 500);
+            if (btn) return btn;
+            let box = editor.parentElement;
+            for (let i = 0; i < 8 && box; i++, box = box.parentElement) {
+              const buttons = box.querySelectorAll('button');
+              if (buttons.length >= 3) return buttons[buttons.length - 1];
             }
-          }, ${config.submitDelay});
+            return null;
+          };
+          const submit = (retry = 0) => {
+            const btn = findSubmit();
+            if (btn && !btn.disabled) { btn.click(); return; }
+            if (retry < 2) { setTimeout(() => submit(retry + 1), 500); return; }
+            pressEnter(editor);
+          };
+          setTimeout(() => submit(), ${config.submitDelay});
           resolve({ success: true });
         }, ${config.focusDelay});
       };
@@ -113,6 +134,7 @@ async function sendToGemini(webContents, message) {
   return webContents.executeJavaScript(`
     (async () => {
       ${findElement}
+      ${pressEnter}
       const sleep = ms => new Promise(r => setTimeout(r, ms));
       const editor = findElement(${JSON.stringify(config.selectors.editor)});
       if (!editor) return { success: false, error: 'Editor not found' };
@@ -129,13 +151,33 @@ async function sendToGemini(webContents, message) {
       document.execCommand('insertText', false, ${JSON.stringify(message)});
       await sleep(100);
 
-      const btn = findElement(${JSON.stringify(config.selectors.submitButton)});
-      if (!btn) return { success: false, error: 'Submit button not found' };
-      if (btn.getAttribute('aria-disabled') !== 'true') { btn.click(); return { success: true }; }
-      await sleep(300);
-      const btn2 = findElement(${JSON.stringify(config.selectors.submitButton)});
-      if (btn2 && btn2.getAttribute('aria-disabled') !== 'true') { btn2.click(); return { success: true }; }
-      return { success: false, error: 'Button still disabled' };
+      // Hidden composers (e.g. edit-message forms) reuse the send-button class,
+      // so scan every match and take the first visible, enabled one.
+      const isUsable = b => b.offsetParent !== null && !b.disabled &&
+        b.getAttribute('aria-disabled') !== 'true';
+      const findSubmit = () => {
+        for (const selector of ${JSON.stringify(config.selectors.submitButton)}) {
+          const btn = Array.from(document.querySelectorAll(selector)).find(isUsable);
+          if (btn) return btn;
+        }
+        return null;
+      };
+      // Angular enables the button only after it notices the input.
+      let btn = null;
+      for (let i = 0; i < ${config.submitPollCount} && !btn; i++) {
+        btn = findSubmit();
+        if (!btn) await sleep(${config.submitPollDelay});
+      }
+      if (btn) btn.click();
+      await sleep(${config.submitDelay});
+      // A successful send clears (or re-renders) the editor; text left behind
+      // means the click was ignored.
+      const isSent = () => !editor.isConnected || !editor.textContent.trim();
+      if (isSent()) return { success: true };
+      pressEnter(editor);
+      await sleep(${config.submitDelay});
+      if (isSent()) return { success: true };
+      return { success: false, error: btn ? 'Click and Enter both ignored' : 'Submit button not found' };
     })();
   `);
 }
